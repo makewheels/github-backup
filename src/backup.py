@@ -16,6 +16,7 @@ from shlex import quote as shell_quote
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import quote
@@ -539,6 +540,22 @@ def interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
+
+def _notify(title: str, color: str, fields: list[tuple[str, str]]) -> None:
+    """跑完给飞书发一张卡片；通知失败不影响备份结果。"""
+    import subprocess
+    import time as _time
+    script = Path.home() / ".local" / "bin" / "feishu_card.py"
+    if not script.exists():
+        return
+    payload = {"title": title, "color": color,
+               "fields": fields + [["推送时间", _time.strftime("%Y-%m-%d %H:%M:%S")]]}
+    try:
+        subprocess.run([sys.executable, str(script)], input=json.dumps(payload, ensure_ascii=False),
+                       text=True, timeout=30, check=False)
+    except Exception:  # noqa: BLE001 - 通知永远不该影响备份
+        pass
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner", help="要求 gh 当前登录的 GitHub 用户名")
@@ -552,15 +569,22 @@ def main():
     os.environ["GIT_TERMINAL_PROMPT"] = "0"
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupt)
+    started = time.time()
+    log_path = str(Path.home() / "Library" / "Logs" / "GitHub Backup" / "backup.log")
     try:
         with run_lock():
             backup(args)
     except KeyboardInterrupt:
         say("备份已中断")
+        _notify("⏹️ GitHub 备份被中断", "orange", [["日志", log_path]])
         return 130
     except (RuntimeError, OSError, ValueError) as error:
         say(f"备份失败：{error}")
+        _notify("❌ GitHub 备份失败", "red",
+                [["错误", str(error)[:160]], ["日志", log_path]])
         return 1
+    _notify("✅ GitHub 备份完成", "green",
+            [["耗时", f"{int(time.time() - started)} 秒"], ["日志", log_path]])
     return 0
 
 
