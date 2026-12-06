@@ -550,8 +550,12 @@ def _notify(title: str, color: str, fields: list[tuple[str, str]]) -> None:
         return
     payload = {"title": title, "color": color,
                "fields": fields + [["推送时间", _time.strftime("%Y-%m-%d %H:%M:%S")]]}
+    env_file = Path.home() / ".config" / "feishu" / "github-backup.env"
+    cmd = [sys.executable, str(script)]
+    if env_file.exists():
+        cmd += ["--env", str(env_file)]
     try:
-        subprocess.run([sys.executable, str(script)], input=json.dumps(payload, ensure_ascii=False),
+        subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False),
                        text=True, timeout=30, check=False)
     except Exception:  # noqa: BLE001 - 通知永远不该影响备份
         pass
